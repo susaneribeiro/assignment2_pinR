@@ -36,7 +36,7 @@
 #   Model                   Yi ~ Exp(theta)             Xi ~ Poisson(lambda), 
 #                                                       xi = N of fish caught by stud. i
 #
-#   Log likelihood          theta = n / sum(yi)         lambda = sum(xi) / n 
+#   Log likelihood max      theta = n / sum(yi)         lambda = sum(xi) / n 
 #
 #   Missing data            Yi > ci                     xi >= 4 
 #
@@ -51,7 +51,7 @@
 #   E[value | censored]     xi + 1/thetaˆ(t)            E[X|X >= 4] = sum{k} k*P(X=k)/sum{k} P(X = k)
 #
 # E-step: s(t)              n*xbar + (1/thetaˆ(n))      115 + 40 * E[X | X >= 4]
-#   tutorial***             * sum(1 - delta_i)         lambda = 1 -> 115 + 40 * 4.23 = 284.2
+#   tutorial.              * sum(1 - delta_i)         lambda = 1 -> 115 + 40 * 4.23 = 284.2
 #                                                        lambda = 2 -> 115 + 40 * 4.52 = 295.8 
 #
 #  M-step                   theta^(t+1) = n / s^(t)     lambdaˆ(t+1) = sˆ(t)/100
@@ -68,14 +68,14 @@
 #      In the original equation: 
 #      - P(X = k | X >= 4) = P(X = k, X >= 4) / P(X >= 4) = P(X = k) / P(X >= 4), for k = 4, ..
 #      where:
-#      - P(X >=4) = sum{k= 4 ... k}P(X = k) = sum{k}P(X = k)
+#      - P(X >=4) = sum{k= 4 ... K}P(X = k) = sum{k}P(X = k)
 #
 #   2. Expectation: 
-#      E[X | X >= 4] = sum{k} k * P(X = K) / sum{k}P(X = k), k = 4, 5, ...K
+#      E[X | X >= 4] = sum{k} k * P(X = k) / sum{k}P(X = k), k = 4, 5, ...K
 #      example k =100:
 #      E[X|X>=4] = (4*P(4)+5*P(5) + 6*P(6) + ...+ 100*P(100)) / (P(4) + P(5) + ...+ P(100))
-#   3. All students in the condition X >= 4 have the same expectation, so we can write
-#      E[value|censored] = 40*E[X | X >= 4]
+#   3. All students in the condition X >= 4 have the same expectation, so the expected number
+#      of fish is 40*E[X | X >= 4]
 #
 # How to code: 
 # Poisson: P(X = k)          prob <- exp(-lambda) * lambda^fish_mis / factorial(fish_mis)
@@ -102,11 +102,11 @@ n_known <- 60
   
 # Step 1: Joint likelihood (observations are independent): 
   # L(lambda) = product{i = 1 to n} [exp(-lambda) * lambda^xi / xi!]
-  # L(lambda) = [exp(-n * lambda) * lambda^[product(xi)] / product(xi!)]
+  # L(lambda) = [exp(-n * lambda) * lambda^[sum(xi)] / product(xi!)]
 
 # Step 2: apply natural logarithm to both sides: 
   #   i from 1 to n
-  #   l(lambda) = -n * lambda + sum(xi) * ln(lambda) - sum(xi)
+  #   l(lambda) = -n * lambda + sum(xi) * ln(lambda) - sum(ln(xi!))
   
 # Step 3: derivative with respect to lambda: 
   #   dl(lambda)/dlambda = -n + sum(xi) / lambda 
@@ -115,6 +115,8 @@ n_known <- 60
   #   dl(lambda)/dlambda = -n + sum(xi) / lambda = 0
   #     lambda = sum{i = 1 to n}(xi) / n = x_bar = sample mean of observed data
 
+# Step 5: find 2nd derivative to show it's a maximum
+  # d2l/ dlambda2 = 0 + -sum(xi)/ lambda^2 < 0 - it is a maximum
 
 ################################################################################
 # Data ------------------------------------------------------------------------
@@ -331,7 +333,7 @@ em_algorithm(max_iter, lambda = 1, fish_mis = 4:13, n_students_mis = n_students_
 # use higher values. Why does it happen? In higher k, the Poisson probability is 
 # very low, so it makes no difference if we use K_max = 20 or K_max = 100, 
 # since the higher values have very low probability. 
-lambda <- 1
+lambda <- 3.1
 poisson <- exp(-lambda)*lambda^(fish_mis)/factorial(fish_mis)
 plot(poisson)
 
@@ -380,7 +382,7 @@ df_new_lambda |>
   geom_point() +
   scale_x_log10() + 
   coord_cartesian(ylim = c(2.5, 3.5)) +
-  geom_hline(yintercept = 3.1355, linetype = "dashed", color = "blue") + 
+  geom_hline(yintercept = 3.136, linetype = "dashed", color = "blue") + 
   xlab("input lambda") + 
   ylab("Estimated Lambda (output)") +
   labs(title = "Output Lambda vs input lambda") +
@@ -388,3 +390,6 @@ df_new_lambda |>
 
 # All starting points of lambda (lambda_input) converge to lambda_output = 3.155 
 # at K_max = 20. 
+
+
+
