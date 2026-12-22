@@ -263,9 +263,10 @@ list(lambda = lambda, converged = converged, iterations = i)   # = 3.135204 in 1
 } 
 
 # Test
-example <- em_algorithm(max_iter, lambda = 1, fish_mis = 4:12, n_students_mis = n_students_mis,
-             n_fish = n_fish, n_students_obs = n_students_obs) # lambda = 3.135
-round(example$lambda, 3)# lambda = 3.135 
+example <- em_algorithm(max_iter, lambda = 1, fish_mis = 4:15, n_students_mis = n_students_mis,
+             n_fish = n_fish, n_students_obs = n_students_obs) # lambda = 3.136
+example
+round(example$lambda, 3)# lambda = 3.136
 example$converged # TRUE
 example$iterations # iterations = 10 
 
@@ -335,7 +336,7 @@ em_algorithm(max_iter, lambda = 1, fish_mis = 4:13, n_students_mis = n_students_
 # since the higher values have very low probability. 
 lambda <- 3.1
 poisson <- exp(-lambda)*lambda^(fish_mis)/factorial(fish_mis)
-plot(poisson)
+plot(fish_mis, poisson)
 
 ################################################################################
 # Question 4 . C ---------------------------------------------------------------
@@ -388,8 +389,10 @@ df_new_lambda |>
   labs(title = "Output Lambda vs input lambda") +
   theme_bw()
 
-# All starting points of lambda (lambda_input) converge to lambda_output = 3.155 
+# All starting points of lambda (lambda_input) converge to lambda_output = 3.136
 # at K_max = 20. 
+
+
 
 
 
