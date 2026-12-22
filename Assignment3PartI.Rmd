@@ -1,0 +1,233 @@
+---
+title: "Assignment 3"
+author: "Group 2"
+output:
+  word_document:
+    toc: false
+  html_document:
+    toc: false
+---
+
+## Part I
+
+Exercise 1
+
+In assignment 1, we have analyzed data obtained from a study by air force psychologists conducting research into the relative effectiveness of training pilots (see Table 1). The first training method consists of computer simulated flight instruction (CSFI) while the second training method uses traditional flight instruction (TFI). The 18 pilots were randomly assigned to the two experimental conditions CSFI and TFI and the performance test scores in each condition are displayed in Table 1.
+
+| CSFI | TFI |
+|------|-----|
+| 2    | 1   |
+| 5    | 1   |
+| 5    | 2   |
+| 6    | 3   |
+| 6    | 3   |
+| 7    | 4   |
+| 8    | 5   |
+| 9    | 7   |
+|      | 7   |
+|      | 8   |
+
+: Table 1: Flight instruction data
+
+1.  Using the built-in R function `t.test`, obtain the difference in sample means and a 95% confidence interval (CI) for the difference in population means, as well as a p-value to test the null hypothesis that the population means of the two groups are equal.
+
+    Let's first define the null hypothesis and alternative hypothesis.
+
+    $H_0$: $\mu_{\text{CSFI}} - \mu_{\text{TFI}} = 0$ (There is **no** difference in the true population mean performance scores between computer-simulated and traditional flight instruction.)
+
+    $H_1$: $\mu_{\text{CSFI}} - \mu_{\text{TFI}} \neq 0$ (There is **a** significant difference in the true population mean performance scores between the two training methods.)
+
+    We have two unequal-sized groups of sample data: `CSFI` ($n_1 = 8$) and `TFI` ($n_2 = 10$), randomly assigned. We can interpret that as independent assignment. The built-in `t.test()` runs **Welch's $t$-test** (`var.equal = FALSE`), which does not assume equal population variances. It is convenient to change if our assumption on variance changes. Right now, we assume NON-equal variance. Significance level $\alpha = 0.05$.
+
+    ```{r q1-welch}
+    # 1. Store the performance test scores for each group in vectors
+    csfi <- c(2, 5, 5, 6, 6, 7, 8, 9)
+    tfi  <- c(1, 1, 2, 3, 3, 4, 5, 7, 7, 8)
+
+    # 2. Perform the two-sample Welch t-test (two-sided, 95% CI by default)
+    test_result <- t.test(csfi, tfi)
+
+    # Print full test output
+    print(test_result)
+
+    # 3. Calculate the difference in sample means (CSFI - TFI) from Table 1
+    obs_diff <- mean(csfi) - mean(tfi)
+    cat("Difference in sample means (CSFI - TFI):", obs_diff, "\n")
+    ```
+
+    0 falls inside the 95% Confidence Interval [-0.448, 4.248], **$p$-value = $0.1055$**. At a standard significance level of $\alpha = 0.05$, we fail to reject $H_0$.
+
+2.  Use the bootstrap method with 5000 resamples to obtain a 95% CI for the difference in population means with the percentile method, the Normal method and the BCa method. Show how the percentile and Normal CI can be obtained from the results of the 5000 resamples and comment on the three CI's you obtained in this question, and on the one from question 1.
+
+    ```{r q2-bootstrap}
+    library(boot)
+
+    # --- PART A: Manual Bootstrap Loop (for Percentile & Normal) ---
+    set.seed(123)
+    B <- 5000
+    boot_diffs <- numeric(B) # Pre-allocated empty container of size 5000
+
+    for (i in 1:B) {
+      # Resample each group independently WITH replacement
+      boot_csfi <- sample(csfi, size = length(csfi), replace = TRUE)
+      boot_tfi  <- sample(tfi,  size = length(tfi),  replace = TRUE)
+
+      boot_diffs[i] <- mean(boot_csfi) - mean(boot_tfi)
+    }
+
+    # 1. Manual Percentile 95% CI (2.5th and 97.5th percentiles)
+    ci_percentile <- quantile(boot_diffs, probs = c(0.025, 0.975))
+
+    # 2. Manual Normal 95% CI: (2 * obs_diff - mean(boot_diffs)) +/- 1.96 * sd(boot_diffs)
+    # Note: (obs_diff - bias) corrects for bootstrap bias, where bias = mean(boot_diffs) - obs_diff
+    bias <- mean(boot_diffs) - obs_diff
+    se_boot <- sd(boot_diffs)
+    ci_normal <- (obs_diff - bias) + c(-1, 1) * qnorm(0.975) * se_boot
+
+    cat("Manual Percentile 95% CI:", ci_percentile, "\n")
+    cat("Manual Normal 95% CI:    ", ci_normal, "\n")
+
+    # --- PART B: Using `boot` package to get BCa (and cross-check) ---
+    # Combine data into a data frame with a group indicator for stratified resampling
+    df <- data.frame(
+      score = c(csfi, tfi),
+      group = factor(c(rep("CSFI", length(csfi)), rep("TFI", length(tfi))))
+    )
+
+    diff_fn <- function(data, indices) {
+      d <- data[indices, ]
+      mean(d$score[d$group == "CSFI"]) - mean(d$score[d$group == "TFI"])
+    }
+
+    set.seed(123)
+    boot_out <- boot(data = df, statistic = diff_fn, R = B, strata = df$group)
+    boot.ci(boot_out, type = c("norm", "perc", "bca"))
+    ```
+
+    Visualization of all four confidence intervals:
+
+    ```{r q2-plot}
+    ci_out <- boot.ci(boot_out, type = c("norm", "perc", "bca"))
+    ci_bca <- ci_out$bca[4:5] # Columns 4 and 5 store the lower and upper 95% CI bounds
+
+    hist(boot_diffs, breaks = 30, probability = TRUE,
+         main = "Bootstrap Distribution of Mean Differences (B = 5000)",
+         xlab = "Difference in Sample Means (CSFI - TFI)", col = "lightgray", border = "white")
+    abline(v = obs_diff, col = "green", lwd = 2, lty = 1)
+    abline(v = ci_percentile, col = "purple", lwd = 2, lty = 2)
+    abline(v = ci_normal, col = "red", lwd = 2, lty = 3)
+    abline(v = ci_bca, col = "pink", lwd = 2, lty = 4)
+    abline(v = test_result$conf.int, col = "blue", lwd = 2, lty = 5)
+    legend("topright",
+           legend = c("Obs Diff (1.9)", "Percentile CI", "Normal CI", "BCa CI", "Welch t CI"),
+           col = c("green", "purple", "red", "pink", "blue"),
+           lwd = 2, lty = c(1, 2, 3, 4, 5))
+    ```
+
+    Comment:
+
+    All four intervals span roughly from -0.44 to 4.24 and all include 0, echoing the question 1 conclusion that there is no statistically significant difference at the $\alpha = 0.05$ level.
+
+    The histogram shows that the 5000 resamples form a roughly bell-shaped distribution centered right around the observed mean difference (1.9). From our Fundamentals of Statistics course, the sample mean is an unbiased estimator. Because of that, and because there is not much visible skewness, the Normal, Percentile, and BCa bounds cluster tightly together on the plot.
+
+    The Welch $t$-test CI sits a little beyond the three bootstrap intervals. For the Welch $t$-test with sample sizes $n_1 = 8$ and $n_2 = 10$, the critical value is $t_{0.975, \, df \approx 15.95} \approx 2.12$. It uses this heavier-tailed $t$-distribution to account for the extra uncertainty in estimating population variances from small samples. The Bootstrap Normal CI uses $z_{0.975} = 1.96$. That is the source of this difference.
+
+3.  Obtain an approximate p-value for the null hypothesis that the population means of the two groups are equal, by varying the confidence level of the BCa bootstrap CI.
+
+    We can reuse the `boot_out` object from the previous question, using confidence levels ($1 - \alpha$) rather than $\alpha$, because `boot.ci()` expects values like 0.90, 0.95, 0.99, etc. We also use a finer grid search than the typical three values so we can locate the crossover point where the lower bound of the BCa CI hits 0.
+
+    $H_0: \mu_{\text{CSFI}} - \mu_{\text{TFI}} = 0$: We reject the null at significance level $\alpha$ if and only if $0$ **lies outside** the $(1 - \alpha)$ BCa confidence interval.
+
+    ```{r q3-bca-grid}
+    # Reuse `boot_out` from Question 2 (do not re-run boot() inside the loop)
+    conf_levels  <- seq(0.50, 0.99, by = 0.01)
+    lower_bounds <- numeric(length(conf_levels))
+    upper_bounds <- numeric(length(conf_levels))
+
+    for (i in seq_along(conf_levels)) {
+      ci <- boot.ci(boot_out, conf = conf_levels[i], type = "bca")
+      lower_bounds[i] <- ci$bca[4]
+      upper_bounds[i] <- ci$bca[5]
+    }
+
+    # 1. Bracket where the lower bound first crosses 0
+    cross_idx <- which(lower_bounds <= 0)[1]
+    bracket   <- c(conf_levels[cross_idx - 1], conf_levels[cross_idx])
+
+    cat("Lower bound crosses 0 between conf =", bracket[1], "and", bracket[2], "\n")
+    cat("Approximate p-value is between", 1 - bracket[2], "and", 1 - bracket[1], "\n")
+    ```
+
+    ```{r q3-bca-uniroot}
+    # 2. Refine the crossover point using uniroot() for a tighter estimate
+    f_lower <- function(c_level) {
+      boot.ci(boot_out, conf = c_level, type = "bca")$bca[4]
+    }
+    c_star   <- uniroot(f_lower, interval = bracket)$root
+    p_approx <- 1 - c_star
+
+    cat("Refined crossover conf (c*):", round(c_star, 4), "\n")
+    cat("Approximate BCa p-value:    ", round(p_approx, 4), "\n")
+    ```
+
+    Visual Check
+
+    ```{r q3-plot}
+    plot(conf_levels, lower_bounds, type = "l", lwd = 2, col = "darkgreen",
+         main = "Finding the Approximate BCa p-value",
+         xlab = "Confidence Level (1 - alpha)",
+         ylab = "BCa Lower Bound (Mean Diff: CSFI - TFI)")
+    abline(h = 0, col = "red", lty = 2, lwd = 2)
+    abline(v = c_star, col = "blue", lty = 3, lwd = 2)
+    points(c_star, 0, pch = 19, col = "blue", cex = 1.2)
+    legend("topleft",
+           legend = c("BCa Lower Bound", "Null value (0)",
+                      paste0("Crossing c* = ", round(c_star, 3))),
+           col = c("darkgreen", "red", "blue"),
+           lwd = 2, lty = c(1, 2, 3))
+    ```
+
+    | Significance Level | Welch $t$-test ($\approx 0.106$) | BCa Bootstrap ($\approx 0.08$) | Do They Agree? |
+    |--------------------|----------------------------------|--------------------------------|----------------|
+    | $\alpha = 0.01$    | Above $0.01$ (fail to reject)    | Above $0.01$ (fail to reject)  | Yes            |
+    | $\alpha = 0.05$    | Above $0.05$ (fail to reject)    | Above $0.05$ (fail to reject)  | Yes            |
+    | $\alpha = 0.10$    | Above $0.10$ (fail to reject)    | Below $0.10$ (reject)          | No             |
+
+4.  Use a randomization test to test the null hypothesis that the population means of the two groups are equal. Compare its p-value to that from questions 1 and 3 and comment on the results.
+
+    $H_0$: The score distributions (and therefore population means) of CSFI and TFI are identical ($\mu_{\text{CSFI}} = \mu_{\text{TFI}}$), so the group labels can be randomly reassigned.
+
+    $H_1$: The population means differ ($\mu_{\text{CSFI}} \neq \mu_{\text{TFI}}$). *(Two-sided.)*
+
+    $p = \frac{\#\{|T^*| \ge |T_{\text{obs}}|\} + 1}{B + 1}$. We add 1 because the observed outcome is also one of the possible arrangements, which prevents an impossible $p = 0$.
+
+    ```{r q4-randomization}
+    csfi <- c(2, 5, 5, 6, 6, 7, 8, 9)
+    tfi  <- c(1, 1, 2, 3, 3, 4, 5, 7, 7, 8)
+
+    pooled   <- c(csfi, tfi)
+    n1       <- length(csfi) # 8
+    obs_diff <- mean(csfi) - mean(tfi) # 1.9
+
+    set.seed(123)
+    B <- 9999
+    perm_diffs <- numeric(B)
+
+    for (i in 1:B) {
+      shuffled <- sample(pooled, size = length(pooled), replace = FALSE)
+      perm_diffs[i] <- mean(shuffled[1:n1]) - mean(shuffled[(n1 + 1):length(pooled)])
+    }
+
+    # Two-sided randomization p-value with +1 adjustment (denominator = 10000)
+    # (-1e-12 guards against floating-point rounding on exact ties)
+    p_rand <- (sum(abs(perm_diffs) >= abs(obs_diff) - 1e-12) + 1) / (B + 1)
+    cat("Randomization p-value:", p_rand, "\n")
+    ```
+
+| Method                 | Basis                                                              | Approximate SE                      | $p$-value       | $\alpha = 0.05$    |
+|------------------------|--------------------------------------------------------------------|-------------------------------------|-----------------|--------------------|
+| Q1: Welch $t$-test     | Parametric $t$-distribution ($df \approx 15.95$)                   | $\text{SE}_{\text{Welch}} \approx 1.107$ | $\approx 0.106$ | Fail to reject $H_0$ |
+| Q3: BCa Bootstrap      | Within-group resampling with replacement ($B = 5000$)              | $\text{SE}_{\text{boot}} \approx 1.044$  | $\approx 0.08$  | Fail to reject $H_0$ |
+| Q4: Randomization Test | Pooled label shuffling without replacement ($B = 9999$, with $+1$) | $\text{SD}_{\text{perm}} \approx 1.190$  | $0.1308$        | Fail to reject $H_0$ |
+
+The Q4 randomization test gives a $p$-value of $0.1308$, which is slightly larger than the $p$-values from the Q1 Welch $t$-test ($\approx 0.106$) and Q3 BCa bootstrap ($\approx 0.08$). All three methods concur that we fail to reject $H_0$ at the $\alpha = 0.05$ significance level. The upward shift from Q3 BCa to Q1 Welch to Q4 reflects how each method estimates variability with small samples ($n_1 = 8, n_2 = 10$): pooling the 18 scores under the null produces a wider permutation spread, whereas Q1 Welch relies on within-group variance with $n - 1$ scaling and Q3 BCa resamples within each group using effective $n$ scaling.
