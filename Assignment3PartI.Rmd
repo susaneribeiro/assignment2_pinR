@@ -1,11 +1,11 @@
 ---
-title: "Assignment 3"
-author: "Group 2"
-output:
-  word_document:
-    toc: false
-  html_document:
-    toc: false
+title: "Assignment 3 - Statistical programming in R"
+author: "Anasthasia, Kyle, Susane"
+subtitle: "Professor: Rebecca Stelatto"
+format: 
+  html:
+    embed-resources: true
+editor: visual
 ---
 
 ## Part I
