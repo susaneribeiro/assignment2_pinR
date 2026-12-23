@@ -1,0 +1,677 @@
+---
+title: "Assignment 3 - Statistical programing in R"
+author: "Anasthasia, Kyle, Susane"
+subtitle: "Professor: Rebecca Stelatto"
+format: html
+editor: visual
+---
+```{r}
+#| include: false
+library(tidyverse)
+```
+
+# Part I
+
+
+
+In assignment 1, we have analyzed data obtained from a study by air force psychologists conducting research into the relative effectiveness of training pilots (see Table 1). The first training method consists of computer simulated flight instruction (CSFI) while the second training method uses traditional flight instruction (TFI). The 18 pilots were randomly assigned to the two experimental conditions CSFI and TFI and the performance test scores in each condition are displayed in Table 1.
+
+| CSFI | TFI |
+|------|-----|
+| 2    | 1   |
+| 5    | 1   |
+| 5    | 2   |
+| 6    | 3   |
+| 6    | 3   |
+| 7    | 4   |
+| 8    | 5   |
+| 9    | 7   |
+|      | 7   |
+|      | 8   |
+
+: Table 1: Flight instruction data
+
+## Exercise 1
+
+1.  Using the built-in R function `t.test`, obtain the difference in sample means and a 95% confidence interval (CI) for the difference in population means, as well as a p-value to test the null hypothesis that the population means of the two groups are equal.
+
+    Let's first define the null hypothesis and alternative hypothesis.
+
+    $H_0$: $\mu_{\text{CSFI}} - \mu_{\text{TFI}} = 0$ (There is **no** difference in the true population mean performance scores between computer-simulated and traditional flight instruction.)
+
+    $H_1$: $\mu_{\text{CSFI}} - \mu_{\text{TFI}} \neq 0$ (There is **a** difference in the true population mean performance scores between the two training methods.)
+
+    We have two unequal-sized groups of sample data: `CSFI` ($n_1 = 8$) and `TFI` ($n_2 = 10$), randomly assigned. We can interpret that as independent assignment. The built-in `t.test()` runs **Welch's $t$-test** (`var.equal = FALSE`), which does not assume equal population variances. It is convenient to change if our assumption on variance changes. Right now, we assume NON-equal variance. Significance level $\alpha = 0.05$.
+
+    ```{r q1-welch}
+    # 1. Store the performance test scores for each group in vectors
+    csfi <- c(2, 5, 5, 6, 6, 7, 8, 9)
+    tfi  <- c(1, 1, 2, 3, 3, 4, 5, 7, 7, 8)
+
+    # 2. Perform the two-sample Welch t-test (two-sided, 95% CI by default)
+    test_result <- t.test(csfi, tfi)
+
+    # Print full test output
+    print(test_result)
+
+    # 3. Calculate the difference in sample means (CSFI - TFI) from Table 1
+    obs_diff <- mean(csfi) - mean(tfi)
+    cat("Difference in sample means (CSFI - TFI):", obs_diff, "\n")
+    ```
+
+    0 falls inside the 95% Confidence Interval [-0.448, 4.248], **$p$-value = $0.1055$**. At a standard significance level of $\alpha = 0.05$, we fail to reject $H_0$.
+    
+## Exercise 2
+
+2.  Use the bootstrap method with 5000 resamples to obtain a 95% CI for the difference in population means with the percentile method, the Normal method and the BCa method. Show how the percentile and Normal CI can be obtained from the results of the 5000 resamples and comment on the three CI's you obtained in this question, and on the one from question 1.
+
+    ```{r q2-bootstrap}
+    library(boot)
+
+    # --- PART A: Manual Bootstrap Loop (for Percentile & Normal) ---
+    set.seed(123)
+    B <- 5000
+    boot_diffs <- numeric(B) # Pre-allocated empty container of size 5000
+
+    for (i in 1:B) {
+      # Resample each group independently WITH replacement
+      boot_csfi <- sample(csfi, size = length(csfi), replace = TRUE)
+      boot_tfi  <- sample(tfi,  size = length(tfi),  replace = TRUE)
+
+      boot_diffs[i] <- mean(boot_csfi) - mean(boot_tfi)
+    }
+
+    # 1. Manual Percentile 95% CI (2.5th and 97.5th percentiles)
+    ci_percentile <- quantile(boot_diffs, probs = c(0.025, 0.975))
+
+    # 2. Manual Normal 95% CI: (2 * obs_diff - mean(boot_diffs)) +/- 1.96 * sd(boot_diffs)
+    # Note: (obs_diff - bias) corrects for bootstrap bias, where bias = mean(boot_diffs) - obs_diff
+    bias <- mean(boot_diffs) - obs_diff
+    se_boot <- sd(boot_diffs)
+    ci_normal <- (obs_diff - bias) + c(-1, 1) * qnorm(0.975) * se_boot
+
+    cat("Manual Percentile 95% CI:", ci_percentile, "\n")
+    cat("Manual Normal 95% CI:    ", ci_normal, "\n")
+
+    # --- PART B: Using `boot` package to get BCa (and cross-check) ---
+    # Combine data into a data frame with a group indicator for stratified resampling
+    df <- data.frame(
+      score = c(csfi, tfi),
+      group = factor(c(rep("CSFI", length(csfi)), rep("TFI", length(tfi))))
+    )
+
+    diff_fn <- function(data, indices) {
+      d <- data[indices, ]
+      mean(d$score[d$group == "CSFI"]) - mean(d$score[d$group == "TFI"])
+    }
+
+    set.seed(123)
+    boot_out <- boot(data = df, statistic = diff_fn, R = B, strata = df$group)
+    boot.ci(boot_out, type = c("norm", "perc", "bca"))
+    ```
+
+    Visualization of all four confidence intervals:
+
+    ```{r q2-plot}
+    ci_out <- boot.ci(boot_out, type = c("norm", "perc", "bca"))
+    ci_bca <- ci_out$bca[4:5] # Columns 4 and 5 store the lower and upper 95% CI bounds
+
+    hist(boot_diffs, breaks = 30, probability = TRUE,
+         main = "Bootstrap Distribution of Mean Differences (B = 5000)",
+         xlab = "Difference in Sample Means (CSFI - TFI)", col = "lightgray", border = "white")
+    abline(v = obs_diff, col = "green", lwd = 2, lty = 1)
+    abline(v = ci_percentile, col = "purple", lwd = 2, lty = 2)
+    abline(v = ci_normal, col = "red", lwd = 2, lty = 3)
+    abline(v = ci_bca, col = "pink", lwd = 2, lty = 4)
+    abline(v = test_result$conf.int, col = "blue", lwd = 2, lty = 5)
+    legend("topright",
+           legend = c("Obs Diff (1.9)", "Percentile CI", "Normal CI", "BCa CI", "Welch t CI"),
+           col = c("green", "purple", "red", "pink", "blue"),
+           lwd = 2, lty = c(1, 2, 3, 4, 5))
+    ```
+
+    Comment:
+
+    All four intervals include 0. The three bootstrap intervals are similar (roughly -0.2 to 3.9), while the Welch interval is wider (-0.45 to 4.25). This echoes the question 1 conclusion that there is no statistically significant difference at the $\alpha = 0.05$ level.
+
+    The histogram shows that the 5000 resamples form a roughly bell-shaped distribution centered right around the observed mean difference (1.9). From our Fundamentals of Statistics course, the sample mean is an unbiased estimator. Because of that, and because there is not much visible skewness, the Normal, Percentile, and BCa bounds cluster tightly together on the plot.
+
+    The Welch $t$-test CI sits a little beyond the three bootstrap intervals. For the Welch $t$-test with sample sizes $n_1 = 8$ and $n_2 = 10$, the critical value is $t_{0.975, \, df \approx 15.95} \approx 2.12$. It uses this heavier-tailed $t$-distribution to account for the extra uncertainty in estimating population variances from small samples. The Bootstrap Normal CI uses $z_{0.975} = 1.96$. That is the source of this difference.
+
+## Exercise 3 
+
+3.  Obtain an approximate p-value for the null hypothesis that the population means of the two groups are equal, by varying the confidence level of the BCa bootstrap CI.
+
+    We can reuse the `boot_out` object from the previous question, using confidence levels ($1 - \alpha$) rather than $\alpha$, because `boot.ci()` expects values like 0.90, 0.95, 0.99, etc. We also use a finer grid search than the typical three values so we can locate the crossover point where the lower bound of the BCa CI hits 0.
+
+    $H_0: \mu_{\text{CSFI}} - \mu_{\text{TFI}} = 0$: We reject the null at significance level $\alpha$ if and only if $0$ **lies outside** the $(1 - \alpha)$ BCa confidence interval.
+
+    ```{r q3-bca-grid}
+    # Reuse `boot_out` from Question 2 (do not re-run boot() inside the loop)
+    conf_levels  <- seq(0.50, 0.99, by = 0.01)
+    lower_bounds <- numeric(length(conf_levels))
+    upper_bounds <- numeric(length(conf_levels))
+
+    for (i in seq_along(conf_levels)) {
+      ci <- boot.ci(boot_out, conf = conf_levels[i], type = "bca")
+      lower_bounds[i] <- ci$bca[4]
+      upper_bounds[i] <- ci$bca[5]
+    }
+
+    # 1. Bracket where the lower bound first crosses 0
+    cross_idx <- which(lower_bounds <= 0)[1]
+    bracket   <- c(conf_levels[cross_idx - 1], conf_levels[cross_idx])
+
+    cat("Lower bound crosses 0 between conf =", bracket[1], "and", bracket[2], "\n")
+    cat("Approximate p-value is between", 1 - bracket[2], "and", 1 - bracket[1], "\n")
+    ```
+
+    ```{r q3-bca-uniroot}
+    # 2. Refine the crossover point using uniroot() for a tighter estimate
+    f_lower <- function(c_level) {
+      boot.ci(boot_out, conf = c_level, type = "bca")$bca[4]
+    }
+    c_star   <- uniroot(f_lower, interval = bracket)$root
+    p_approx <- 1 - c_star
+
+    cat("Refined crossover conf (c*):", round(c_star, 4), "\n")
+    cat("Approximate BCa p-value:    ", round(p_approx, 4), "\n")
+    ```
+
+    Visual Check
+
+    ```{r q3-plot}
+    plot(conf_levels, lower_bounds, type = "l", lwd = 2, col = "darkgreen",
+         main = "Finding the Approximate BCa p-value",
+         xlab = "Confidence Level (1 - alpha)",
+         ylab = "BCa Lower Bound (Mean Diff: CSFI - TFI)")
+    abline(h = 0, col = "red", lty = 2, lwd = 2)
+    abline(v = c_star, col = "blue", lty = 3, lwd = 2)
+    points(c_star, 0, pch = 19, col = "blue", cex = 1.2)
+    legend("topleft",
+           legend = c("BCa Lower Bound", "Null value (0)",
+                      paste0("Crossing c* = ", round(c_star, 3))),
+           col = c("darkgreen", "red", "blue"),
+           lwd = 2, lty = c(1, 2, 3))
+    ```
+
+    | Significance Level | Welch $t$-test ($\approx 0.106$) | BCa Bootstrap ($\approx 0.08$) | Do They Agree? |
+    |--------------------|----------------------------------|--------------------------------|----------------|
+    | $\alpha = 0.01$    | Above $0.01$ (fail to reject)    | Above $0.01$ (fail to reject)  | Yes            |
+    | $\alpha = 0.05$    | Above $0.05$ (fail to reject)    | Above $0.05$ (fail to reject)  | Yes            |
+    | $\alpha = 0.10$    | Above $0.10$ (fail to reject)    | Below $0.10$ (reject)          | No             |
+
+## Exercise 4
+4.  Use a randomization test to test the null hypothesis that the population means of the two groups are equal. Compare its p-value to that from questions 1 and 3 and comment on the results.
+
+    $H_0$: The score distributions (and therefore population means) of CSFI and TFI are identical ($\mu_{\text{CSFI}} = \mu_{\text{TFI}}$), so the group labels can be randomly reassigned.
+
+    $H_1$: The population means differ ($\mu_{\text{CSFI}} \neq \mu_{\text{TFI}}$). *(Two-sided.)*
+
+    $p = \frac{\#\{|T^*| \ge |T_{\text{obs}}|\} + 1}{B + 1}$. We add 1 because the observed outcome is also one of the possible arrangements, which prevents an impossible $p = 0$.
+
+    ```{r q4-randomization}
+    csfi <- c(2, 5, 5, 6, 6, 7, 8, 9)
+    tfi  <- c(1, 1, 2, 3, 3, 4, 5, 7, 7, 8)
+
+    pooled   <- c(csfi, tfi)
+    n1       <- length(csfi) # 8
+    obs_diff <- mean(csfi) - mean(tfi) # 1.9
+
+    set.seed(123)
+    B <- 9999
+    perm_diffs <- numeric(B)
+
+    for (i in 1:B) {
+      shuffled <- sample(pooled, size = length(pooled), replace = FALSE)
+      perm_diffs[i] <- mean(shuffled[1:n1]) - mean(shuffled[(n1 + 1):length(pooled)])
+    }
+
+    # Two-sided randomization p-value with +1 adjustment (denominator = 10000)
+    # (-1e-12 guards against floating-point rounding on exact ties)
+    p_rand <- (sum(abs(perm_diffs) >= abs(obs_diff) - 1e-12) + 1) / (B + 1)
+    cat("Randomization p-value:", p_rand, "\n")
+    ```
+
+| Method                 | Basis                                                              | Approximate SE                      | $p$-value       | $\alpha = 0.05$    |
+|------------------------|--------------------------------------------------------------------|-------------------------------------|-----------------|--------------------|
+| Q1: Welch $t$-test     | Parametric $t$-distribution ($df \approx 15.95$)                   | $\text{SE}_{\text{Welch}} \approx 1.107$ | $\approx 0.106$ | Fail to reject $H_0$ |
+| Q3: BCa Bootstrap      | Within-group resampling with replacement ($B = 5000$)              | $\text{SE}_{\text{boot}} \approx 1.044$  | $\approx 0.08$  | Fail to reject $H_0$ |
+| Q4: Randomization Test | Pooled label shuffling without replacement ($B = 9999$, with $+1$) | $\text{SD}_{\text{perm}} \approx 1.190$  | $0.1308$        | Fail to reject $H_0$ |
+
+The Q4 randomization test gives a $p$-value of $0.1308$, which is slightly larger than the $p$-values from the Q1 Welch $t$-test ($\approx 0.106$) and Q3 BCa bootstrap ($\approx 0.08$). All three methods concur that we fail to reject $H_0$ at the $\alpha = 0.05$ significance level. The upward shift from Q3 BCa to Q1 Welch to Q4 reflects how each method estimates variability with small samples ($n_1 = 8, n_2 = 10$): pooling the 18 scores under the null produces a wider permutation spread, whereas Q1 Welch relies on within-group variance with $n - 1$ scaling and Q3 BCa resamples within each group using effective $n$ scaling.
+
+
+## Part II
+
+
+### Problem statement 
+Our goal is to estimate *lambda*, the expected number of fish caught per student, based on:
+
+1. 60 students whose results we know
+2. 40 students that caught 4+ fish
+3. using the assumption of Poisson distribution for fish caught
+
+
+| N of fish | N students |
+|----|----|
+| 0 | 8 |
+| 1 | 11 |
+| 2 | 19 |
+| 3 | 22 |
+| >= 4 | 40 |
+
+## Reference used to solve the problem 
+We used the the EM steps based on the tutorial created by Ryan Martin (slides 21 - 24)
+https://homepages.math.uic.edu/~rgmartin/Teaching/Stat451/Slides/451notes04.pdf
+We will try to recreate the steps he used to solve the censored problem
+in the exponential distribution for the Poisson distribution.
+
+### The following table shows how we adapted the tutorial.
+
+| Term | Reference (exponential) | This problem (Poisson) |
+|------------------|----------------------|------------------------------|
+| Model | Yi \~ Exp(theta) | Xi \~ Poisson(lambda),<br>xi = N of fish caught by stud. i |
+| Log likelihood max | theta = n / sum(yi) | lambda = sum(xi) / n |
+| Missing data | Yi > ci | xi >= 4 |
+| sum(deltai \* xi)<br>(observed data) | n\*xbar | 0\*8 + 1\*11+2\*19+3\*22 = 115 |
+| sum(1-delta.i) | sum of Missing data | 40 students |
+| P(value \| censored) | | P(X = k \| X >= 4) = P(X = k) / P(X >= 4),<br>k = 4, 5...100 |
+| E[value \| censored] | xi + 1/thetaˆ(t) | E[X\|X >= 4] = sum{k} k\*P(X=k)/sum{k} P(X = k) |
+| E-step: s(t)<br>tutorial. | n\*xbar + (1/thetaˆ(n)) \* sum(1 - delta_i) | 115 + 40 \* E[X \| X >= 4]<br>lambda = 1 -> 115 + 40 \* 4.23 = 284.2<br>lambda = 2 -> 115 + 40 \* 4.52 = 295.8 |
+| M-step | theta\^(t+1) = n / s\^(t) | lambdaˆ(t+1) = sˆ(t)/100<br>lambda = 1 -> sˆ(t) = 284.2 -> lambdaˆ(2) = 2.842<br>lambda = 2 -> sˆ(t) = 295.8 -> lambdaˆ(2) = 2.958 |
+| Iteration<br>E-M steps | iterate update until convergence | start lambda = 1, stop when<br>\|lambda.new - lambda\| < 1e-6 |
+
+
+
+
+To write the e-step, we need E[X | X >= 4] for the Poisson distribution. 
+These steps show how to calculate this expectation: 
+
+  1. Conditional probability: P(X = k | X >= 4) = P(X = k, X >= 4) / P(X >= 4)
+     - For k >= 4,{X = k} is a subset of {X >= 4}, then the intersection is P(X = k, X >= 4) = P(X = k).
+     In the original equation:
+     - P(X = k | X >= 4) = P(X = k, X >= 4) / P(X >= 4) = P(X = k) / P(X >= 4), for k = 4, ..
+     where:
+     - P(X >=4) = sum{k= 4 ... K}P(X = k) = sum{k}P(X = k)
+
+  2. Expectation:
+     E[X | X >= 4] = sum{k} k * P(X = k) / sum{k}P(X = k), k = 4, 5, ...K
+     example k =100:
+     E[X|X>=4] = (4\*P(4)+5\*P(5) + 6\*P(6) + ...+ 100\*P(100)) / (P(4) + P(5) + ...+ P(100))
+  3. All students in the condition X >= 4 have the same expectation, so the expected number of fish is 40*E[X | X >= 4]
+
+### Data
+
+```{r}
+n_fish <- c(0, 1, 2, 3)
+n_students_obs <- c(8, 11, 19, 22)
+n_missing <- 40 
+n_known <- 60 
+K <- 15 
+fish_mis <- 4:K 
+n_students_mis <- 40 # total number of students whose count we do not know 
+n_total <- sum(n_students_obs) + n_students_mis # = 100 students 
+lambda <- 1 
+```
+
+k: number of fish caught
+K: maximum number of fish caught per student
+one student could catch between 4 and K = 15 fish (example)
+
+
+### How we coded:
+
+| Equation | How we coded | 
+|------------------|----------------------|
+| Poisson: P(X = k)   |        prob <- exp(-$\lambda$) * $\lambda$ ^fish_mis / factorial(fish_mis) | 
+| P(X = k \| X >= 4)   |        prob / sum(prob)| 
+| E[X \| X >= 4]        |       sum(fish_mis * prob) / sum(prob) | 
+| E-step =    |    40 * P[X = k \| X >= 4]: expected number of censored students with k fish in fish_mis (vector) = prob/sum(prob) * 40 | 
+| M-step =                 |  ( sum(n_fish * n_students_obs) + sum(fish_mis * expected)) / 100 students = (115 + sum(fish_mis*result of e-step)) / 100 | 
+
+
+# Question 1 
+
+Derive the maximum likelihood estimator for the Poisson distribution mathematically, step by step, demonstrating that it is equal to the sample mean of the observed data.
+
+##### Step 1: Joint likelihood (observations are independent):
+L($\lambda$) = product{i = 1 to n} [exp(-$\lambda$) * $\lambda$^xi / xi!] \
+L($\lambda$) = exp(-n * $\lambda$) * $\lambda$ \^[sum{1 to n}(xi)] / product{1 to n}(xi!)
+
+##### Step 2: apply natural logarithm to both sides:
+   i from 1 to n
+l($\lambda$) = -n * $\lambda$ + sum(xi) * ln($\lambda$) - sum(ln(xi!))
+
+##### Step 3: derivative with respect to $\lambda$:
+dl( $\lambda$ )/d $\lambda$ = -n + sum(xi) / $\lambda$
+
+##### Step 4: equate the derivative to zero to find the maximum:
+dl($\lambda$)/d$\lambda$ = -n + sum(xi) / $\lambda$ = 0
+$\lambda$ = sum{i = 1 to n}(xi) / n = x_bar = sample mean of observed data
+
+##### Step 5: find 2nd derivative to show it is a maximum
+d2l($\lambda$)/d $\lambda$^2 = 0 + -sum(xi)/ $\lambda$^2 < 0 - it is a maximum
+
+
+
+## Pseudocode for the EM algorithm
+  1. Guess an initial lambda
+  2. E-step: calculates how many students we expect that caught 4, 5, 6... fish
+     within the 40 students we don't know
+  3. M-step: calculate the new lambda using lambda = x_bar
+  4. We repeat 2 and 3 with the new lambda and iterate until the absolute difference of new_lambda - old_lambda is < 1e-6
+     
+     
+
+# Question 2
+
+## E-STEP FUNCTION 
+
+< ... The e-step function calculates the expected number of students that caught 4, 5, 6,..., K fish (among the 40 we don't know) ... > \
+
+#### Input:\
+- lambda $\lambda$: current estimate of the Poisson parameter\
+- fish_mis: integer vector of number of fish caught for which student counts are missing\
+- n_students_mis: the total number of students with missing fish counts \
+
+#### Output:\
+ < ... the function returns the expected number of students that caught each value of fish_mis, the output has the same length of fish_mis ... > \
+
+```{r}
+e_step <- function(lambda, fish_mis, n_students_mis) {
+  # Poisson probability P(x = k) for each k in fish_mis:
+  prob.vector <- exp(-lambda)*lambda^(fish_mis)/factorial(fish_mis) 
+  # probability of catching a given number of fish, given X >= 4:
+  prob_conditional <- prob.vector/sum(prob.vector) 
+  # expected number of students with k fish: 
+  prob_conditional*n_students_mis 
+}
+
+e_step(lambda = 2, fish_mis = fish_mis, n_students_mis = n_students_mis)
+```
+
+## M-STEP FUNCTION 
+
+
+< ... This functions calculates new lambda by summing observed_total + E[censored] and dividing by the total number of students ... >\
+
+#### Input:\
+n_fish = 0, 1, 2, 3 = observed number of fish \
+n_students_obs = 8, 11, 19, 22 = observed students \
+fish_mis = 4, 5, 6, ..., = censored number of fish caught \
+expected  = output of e-step = expected number of students for each value of fish_mis \
+
+#### Output: \
+- updated estimate of lambda \
+
+
+
+
+
+```{r}
+m_step <- function(n_fish, n_students_obs, fish_mis, expected) {
+  # calculate the total number of fish caught (observed + expected)
+  total_fish = sum(n_fish * n_students_obs) + sum(fish_mis * expected)
+    # new lambda = total number of fish caught / total number of students
+    total_fish / (sum(n_students_obs) + sum(expected))
+}
+
+```
+
+Running one example, lambda = 1 
+
+
+```{r}
+expected <- e_step(lambda = 1, fish_mis = fish_mis, 
+                    n_students_mis = n_students_mis) 
+round(expected,2) 
+```
+
+#### Interpretation 
+with the first iteration with lambda = 1, we expect: \
+- 32.29 students to catch 4 fish  \
+- 6.46 students to catch 5 fish \
+- 1.08 students to catch 6 fish \
+- 0.15 students to catch 7 fish \
+- 0.02 students to catch 8 fish \
+
+
+#### The m-step calculates the new lambda that will be used in the next iteration
+```{r}
+
+result_m_step <- m_step(n_fish, n_students_obs, fish_mis, expected) 
+result_m_step 
+
+```
+
+
+# Question 3
+
+```{r}
+lambda <- 1
+fish_mis <- 4:30
+tolerance <- 10^(-6)
+max_iter <- 25
+expect <- 0 
+converged <- FALSE
+```
+
+
+### For Loop
+
+```{r}
+
+for(i in 1:max_iter){
+  # e-step: calculates the expectation of the number of students that 
+  # caught a given number of fish
+  expect_n_stud <- e_step(lambda, fish_mis, n_students_mis)
+  # m-step: calculates the new lambda with new sample mean 
+  lambda_new <- m_step(n_fish, n_students_obs, fish_mis, expect_n_stud)
+   # if the difference between new lambda and previous is smaller than 1e-6
+  # then the R enters if code
+  if(abs(lambda - lambda_new) < tolerance){
+    # new lambda is assigned to lambda
+    lambda <- lambda_new
+    # we change the variable converged: 
+    converged <- TRUE
+    # convergence message with number of iterations
+    cat("The algorithm converged in", i, "iterations", "\n")
+    # lambda with 3 decimals
+    cat("lambda =", round(lambda,3), "\n")
+    break # leaves the for, so that lambda is not updated again 
+  }
+  lambda <- lambda_new
+  if(i == max_iter){
+    # in the case of non-convergence
+    # message that algorithm did not converge in i iterations
+    cat("The algorithm did not converge in", i, "iterations", "\n")
+    # lambda
+    cat("lambda =", round(lambda,3), "\n")
+  }
+}
+lambda # = 3.136 in 10 iterations 
+converged # TRUE 
+```
+
+# Question 4 
+
+#### Function to visualize the relationship between estimated lambda and K_max 
+
+
+```{r}
+
+em_algorithm <- function(max_iter, lambda, fish_mis = fish_mis, n_students_mis = n_students_mis,
+                         n_fish = n_fish, n_students_obs = n_students_obs) {
+  tolerance <- 10^(-6)
+  for(i in 1:max_iter){
+    # e-step: calculates the expected number of students that caught a given number of fish
+    expect_n_stud <- e_step(lambda, fish_mis = fish_mis, n_students_mis = n_students_mis)
+    # m-step: calculates the new lambda with new sample mean 
+    lambda_new <- m_step(n_fish = n_fish, n_students_obs = n_students_obs, fish_mis = fish_mis, expect_n_stud)
+    converged <- FALSE 
+    # the for loop iterates in up to max_iter iterations and stops or enters the if: 
+    if(abs(lambda - lambda_new) < tolerance){
+      # if the difference between new lambda and previous is smaller than 1e-6
+      # then the R enters "if"
+      lambda <- lambda_new
+      converged <- TRUE
+      break # leaves the for, so that lambda is not updated again 
+    }
+    # each iteration updates the value of lambda: 
+    lambda <- lambda_new 
+  }
+list(lambda = lambda, converged = converged, iterations = i)   # = 3.135204 in 10 iterations 
+} 
+```
+
+
+We can test it: 
+```{r}
+example <- em_algorithm(max_iter, lambda = 1, fish_mis = 4:15, n_students_mis = n_students_mis,
+             n_fish = n_fish, n_students_obs = n_students_obs) # lambda = 3.136
+example
+round(example$lambda, 3)# lambda = 3.136
+example$converged # TRUE
+example$iterations # iterations = 10 
+
+```
+
+Chart: Estimated lambda x maximum number of fish caught 
+```{r}
+
+k_min <- 4
+k_max <- 50
+lambda_vector <- 1
+for(i in k_min:k_max){
+  lambda_vector[i] <- em_algorithm(max_iter, lambda = 1, fish_mis = 4:i, n_students_mis = n_students_mis,
+                                   n_fish = n_fish, n_students_obs = n_students_obs)$lambda # lambda = 3.136 
+}
+head(lambda_vector) 
+
+df_lambda <- data.frame(lambda = lambda_vector[k_min:k_max],
+                        K = k_min:k_max)
+head(df_lambda) 
+
+```
+
+
+
+```{r}
+df_lambda |>
+  ggplot(aes(y = lambda, x = K)) + 
+  geom_point() +
+  xlab("K: maximum number of fish caught for unavailable data") + 
+  ylab("Estimated Lambda") +
+  labs(title = "Estimated Lambda vs maximum number of fish caught (censored)") +
+  geom_hline(yintercept = 3.1355, linetype = "dashed", color = "blue") + 
+  theme_bw()
+```
+
+## Question 4 . A
+
+
+a. What would happen to the estimate of 𝜆 when the maximum number of fish assumed in the EM algorithm above is much lower than the true (but unobserved) maximum?
+
+```{r}
+
+em_algorithm(max_iter, lambda = 1, fish_mis = 4:4, n_students_mis = n_students_mis,
+             n_fish = n_fish, n_students_obs = n_students_obs) # lambda = 2.75 
+
+em_algorithm(max_iter, lambda = 1, fish_mis = 4:5, n_students_mis = n_students_mis,
+             n_fish = n_fish, n_students_obs = n_students_obs) # lambda = 2.897 
+```
+
+
+The chart and the results show that for low values of k_max, lambda is underestimated. 
+Why? Students that  caught 6, 7 fish will not be  represented in the expectation  of unobserved. 
+For example, for K_max = 4, it is assumed that all 40 students caught 4 fish, 
+so the lambda becomes: 
+```{r}
+(115 + 4*40)/100
+```
+
+## Question 4 . B 
+
+b. What would happen to the estimate of 𝜆 when the maximum number of fish assumed in the EM algorithm above is much higher than the true (but unobserved) maximum?
+
+
+```{r}
+
+em_algorithm(max_iter, lambda = 1, fish_mis = 4:50, n_students_mis = n_students_mis,
+             n_fish = n_fish, n_students_obs = n_students_obs) # lambda = 3.136 
+em_algorithm(max_iter, lambda = 1, fish_mis = 4:15, n_students_mis = n_students_mis,
+             n_fish = n_fish, n_students_obs = n_students_obs) # lambda = 3.136 
+em_algorithm(max_iter, lambda = 1, fish_mis = 4:14, n_students_mis = n_students_mis,
+             n_fish = n_fish, n_students_obs = n_students_obs) # lambda = 3.135
+em_algorithm(max_iter, lambda = 1, fish_mis = 4:13, n_students_mis = n_students_mis,
+             n_fish = n_fish, n_students_obs = n_students_obs) # lambda = 3.135
+```
+
+for all K >= 15, lambda estimates are the same at round = 3. \
+This means that it's safe to use higher values. Why does it happen? \
+In higher k, the Poisson probability is very low, so it makes no difference if we use K_max = 20 or K_max = 100, since the higher values have very low probability (< .001). We can plot the marginal probability to see how the probability decreases with k. Note that in the e-step we use the conditional probability. 
+
+
+
+```{r}
+lambda <- 3.136
+poisson <- exp(-lambda)*lambda^(fish_mis)/factorial(fish_mis)
+plot(fish_mis, poisson, main = "Poisson probability that 1 student catches k fish", xlab = "Number of fish caught (k)", ylab = "Poisson Probability: P(X = k)")
+```
+
+## Question 4 . C
+
+
+c. What would it mean if running the EM-algorithm multiple times with different starting values were to result in different estimates of 𝜆 (assuming each algorithm had converged according to the tolerance criterion)?
+
+#### Answer:
+If the EM algorithm found a different estimate with different starting values, it would mean that the likelihood function has several maxima.
+
+From *slide 25 of week 15*: "EM algorithms will eventually converge to a (local) solution".
+
+The EM algorithm may find a local maximum in the likelihood function.
+So different starting values may lead to different local maxima with different
+estimated lambdas.
+
+This does not happen in this problem.
+The following code just shows that with:
+- different inputs of lambda,
+- up to 25 iterations and
+- kmax = 20,
+- same tolerance,
+the lambda always converges to the same result.
+
+
+```{r}
+
+k_min <- 4
+k_max <- 20
+
+lambda_input <- c(.0001, .01, 1, 2, 5, 10, 50, 100)
+lambda_output <- numeric(length = length(lambda_input))
+
+for(i in 1:length(lambda_input)){
+  lambda_output[i] <- em_algorithm(max_iter, lambda = lambda_input[i], fish_mis = 4:k_max, n_students_mis = n_students_mis,
+               n_fish = n_fish, n_students_obs = n_students_obs)$lambda # lambda = 3.136 
+}
+head(lambda_output) 
+library(tidyverse)
+df_new_lambda <- data.frame(lambda = lambda_output[1:length(lambda_input)],
+                    lambda_input = lambda_input)
+head(df_lambda) 
+df_new_lambda |>
+  ggplot(aes(y = lambda, x = lambda_input)) + 
+  geom_point() +
+  scale_x_log10() + 
+  coord_cartesian(ylim = c(2.5, 3.5)) +
+  geom_hline(yintercept = 3.136, linetype = "dashed", color = "blue") + 
+  xlab("input lambda") + 
+  ylab("Estimated Lambda (output)") +
+  labs(title = "Output Lambda vs input lambda") +
+  theme_bw()
+```
+
+All starting points of lambda (lambda_input) converge to lambda_output = 3.136
+at K_max = 20. 
+
