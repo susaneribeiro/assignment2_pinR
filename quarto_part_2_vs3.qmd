@@ -501,8 +501,8 @@ converged # TRUE
 
 ```{r}
 
-em_algorithm <- function(max_iter, lambda, fish_mis = fish_mis, n_students_mis = n_students_mis,
-                         n_fish = n_fish, n_students_obs = n_students_obs) {
+em_algorithm <- function(max_iter, lambda, fish_mis, n_students_mis,
+                         n_fish, n_students_obs) {
   tolerance <- 10^(-6)
   for(i in 1:max_iter){
     # e-step: calculates the expected number of students that caught a given number of fish
@@ -659,7 +659,7 @@ head(lambda_output)
 library(tidyverse)
 df_new_lambda <- data.frame(lambda = lambda_output[1:length(lambda_input)],
                     lambda_input = lambda_input)
-head(df_lambda) 
+head(df_new_lambda) 
 df_new_lambda |>
   ggplot(aes(y = lambda, x = lambda_input)) + 
   geom_point() +
